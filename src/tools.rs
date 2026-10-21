@@ -34,17 +34,6 @@ pub struct PageDef {
 
 pub const PAGES: &[PageDef] = &[
     PageDef {
-        id: "appearance",
-        title: "Appearance",
-        about: "Theme, bar, launcher, wallpaper and notifications.",
-        tools: &[
-            d("HeroAppearance", "heroappearance", &[]),
-            d("XFCE Appearance", "xfce4-appearance-settings", &[]),
-            d("LXAppearance", "lxappearance", &[]),
-            d("GNOME Appearance", "gnome-control-center", &["background"]),
-        ],
-    },
-    PageDef {
         id: "display",
         title: "Display",
         about: "Screens, resolution, scale and position.",

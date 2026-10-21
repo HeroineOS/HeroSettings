@@ -2,14 +2,26 @@
 //! handle it and the user picks which to use. Volume and brightness are
 //! controlled directly.
 
+mod sidebar;
 mod tools;
 
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
+use heroappearance as ha;
 use heroui::prelude::*;
 use tools::{Entry, Native, PAGES};
+
+/// The HeroineOS pages, built in: (name, icon, Appearance page, its view).
+const HERO: [(&str, &str, ha::Page, fn() -> Element<ha::Appearance, ha::Msg>); 5] = [
+    ("Theme", "theme", ha::Page::Theme, ha::theme_page),
+    ("Bar", "bar", ha::Page::Bar, ha::bar_page),
+    ("Launcher", "launcher", ha::Page::Launcher, ha::launcher_page),
+    ("Wallpaper", "wallpaper", ha::Page::Wallpaper, ha::wallpaper_page),
+    ("Notifications", "notifications", ha::Page::Notifications, ha::notifications_page),
+];
+const NH: usize = HERO.len();
 
 #[derive(Default)]
 struct PageState {
@@ -20,7 +32,9 @@ struct PageState {
 }
 
 struct Settings {
+    /// 0..NH: HeroineOS pages, then the system pages.
     page: usize,
+    appearance: ha::Appearance,
     pages: Vec<PageState>,
     cfg: toml_edit::DocumentMut,
     status: String,
@@ -38,6 +52,7 @@ struct Settings {
 #[derive(Clone)]
 enum Msg {
     Page(usize),
+    A(ha::Msg),
     Pick(usize, usize),
     Open,
     Choose,
@@ -92,6 +107,7 @@ impl Settings {
         let cfg = std::fs::read_to_string(config_path()).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
         let mut s = Settings {
             page: 0,
+            appearance: ha::Appearance::new(),
             pages: Vec::new(),
             cfg,
             status: String::new(),
@@ -202,8 +218,12 @@ impl App for Settings {
             Msg::Page(i) => {
                 self.page = i;
                 self.status.clear();
+                if let Some(h) = HERO.get(i) {
+                    return self.appearance.update(ha::Msg::Page(h.2)).map(Msg::A);
+                }
                 return self.reload();
             }
+            Msg::A(m) => return self.appearance.update(m).map(Msg::A),
             Msg::Pick(page, i) => {
                 if let Some(p) = self.pages.get_mut(page) {
                     p.sel = i.min(p.entries.len().saturating_sub(1));
@@ -212,7 +232,7 @@ impl App for Settings {
                 return Task::batch([self.save(), self.reload()]);
             }
             Msg::Open => {
-                let Some(e) = self.current(self.page).cloned() else { return Task::none() };
+                let Some(e) = self.page.checked_sub(NH).and_then(|p| self.current(p)).cloned() else { return Task::none() };
                 match Command::new(&e.bin).args(&e.args).spawn() {
                     Ok(mut c) => {
                         self.status = format!("Opened {}", e.label);
@@ -224,7 +244,7 @@ impl App for Settings {
                 }
             }
             Msg::Choose => {
-                let page = self.page;
+                let Some(page) = self.page.checked_sub(NH) else { return Task::none() };
                 return heroui::file_dialog::open(
                     heroui::file_dialog::Options {
                         title: format!("Choose a program for {}", PAGES[page].title),
@@ -254,7 +274,7 @@ impl App for Settings {
                 return self.save();
             }
             Msg::Forget => {
-                let page = self.page;
+                let Some(page) = self.page.checked_sub(NH) else { return Task::none() };
                 let p = &mut self.pages[page];
                 if let Some(e) = p.entries.get(p.sel).filter(|e| e.custom) {
                     let key = e.key.clone();
@@ -340,16 +360,31 @@ impl App for Settings {
     }
 
     fn view(&self) -> Element<Self, Msg> {
-        let names: Vec<&str> = PAGES.iter().map(|p| p.title).collect();
-        let n = PAGES.len() as i32;
+        let mut rows = vec![sidebar::Row::Heading("HeroineOS")];
+        rows.extend(HERO.iter().map(|h| sidebar::Row::Page { icon: h.1, name: h.0 }));
+        rows.push(sidebar::Row::Heading("System"));
+        rows.extend(PAGES.iter().map(|p| sidebar::Row::Page { icon: p.id, name: p.title }));
+        let h = sidebar::height(&rows);
+        let mut pages: Vec<Element<Settings, Msg>> = HERO
+            .iter()
+            .enumerate()
+            .map(|(k, hp)| embed(|s: &Settings| &s.appearance, Msg::A, hp.3()).transition(move |s: &Settings| s.page == k))
+            .collect();
+        pages.extend((0..PAGES.len()).map(page));
         row(vec![
             column(vec![
                 heading("Settings").fixed(40),
-                segmented(&names, true, |s: &Settings| s.page, Msg::Page).fixed(n * 36 + (n - 1) * 8),
+                sidebar::sidebar(
+                    rows,
+                    |s: &Settings| if s.page < NH { s.page + 1 } else { s.page + 2 },
+                    |r| Msg::Page(if r <= NH { r - 1 } else { r - 2 }),
+                )
+                .fixed(h),
                 spacer(),
+                text(|s: &Settings| if s.page < NH { s.appearance.status().to_owned() } else { String::new() }).fixed(24),
             ])
-            .fixed(170),
-            column((0..PAGES.len()).map(page).collect()),
+            .fixed(190),
+            column(pages),
         ])
         .padding(16)
         .spacing(20)
@@ -373,9 +408,15 @@ fn page(i: usize) -> Element<Settings, Msg> {
         .fixed(34)
         .spacing(10),
         text(move |s: &Settings| match s.current(i) {
-            None => "None of this page's usual programs is installed. Choose one, or install one.".to_owned(),
+            None => "None of the known programs is installed. Install one, or choose a program yourself.".to_owned(),
             Some(e) if e.custom => format!("Using {}", e.bin),
-            Some(e) => format!("Found {} of {} usual programs; using {}.", s.pages[i].entries.iter().filter(|e| !e.custom).count(), def.tools.len(), e.label),
+            Some(e) => format!("Using {}.", e.label),
+        })
+        .fixed(26),
+        text(move |s: &Settings| {
+            let have = &s.pages[i].entries;
+            let missing: Vec<&str> = def.tools.iter().filter(|t| !have.iter().any(|e| !e.custom && e.label == t.name)).map(|t| t.name).collect();
+            if missing.is_empty() { String::new() } else { format!("Known, not installed: {}", missing.join(", ")) }
         })
         .fixed(26),
         row(vec![
@@ -428,12 +469,12 @@ fn page(i: usize) -> Element<Settings, Msg> {
     }
     rows.push(spacer());
     rows.push(text(|s: &Settings| s.status.clone()).fixed(26));
-    column(rows).transition(move |s: &Settings| s.page == i)
+    column(rows).transition(move |s: &Settings| s.page == NH + i)
 }
 
 fn main() {
     heroui::simple_args("herosettings", env!("CARGO_PKG_VERSION"), "Settings: system settings, using whichever programs you have.");
     let mut s = Settings::new();
     let _ = s.update(gather(s.sound_native()));
-    heroui::run(s, heroui::Settings::new("Settings").size(780, 560).class("herosettings")).unwrap();
+    heroui::run(s, heroui::Settings::new("Settings").size(840, 640).class("herosettings")).unwrap();
 }

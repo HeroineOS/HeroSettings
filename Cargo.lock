@@ -101,9 +101,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
-name = "herosettings"
-version = "0.1.0"
+name = "heroappearance"
+version = "0.1.29"
+source = "git+https://github.com/HeroineOS/HeroAppearance#ae61728040440fc3083c384292af238f37a0ec6d"
 dependencies = [
+ "heroui",
+ "toml_edit",
+]
+
+[[package]]
+name = "herosettings"
+version = "0.2.0"
+dependencies = [
+ "heroappearance",
  "heroui",
  "toml_edit",
 ]
