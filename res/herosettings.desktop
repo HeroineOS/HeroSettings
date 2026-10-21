@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System Settings
+Comment=Display, sound, network and other system settings
+Exec=herosettings
+Icon=herosettings
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=settings;preferences;display;sound;network;bluetooth;keyboard;mouse;power;volume;brightness;
+StartupWMClass=herosettings
