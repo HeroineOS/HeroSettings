@@ -9,19 +9,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-use heroappearance as ha;
 use heroui::prelude::*;
 use tools::{Entry, Native, PAGES};
 
-/// The HeroineOS pages, built in: (name, icon, Appearance page, its view).
-const HERO: [(&str, &str, ha::Page, fn() -> Element<ha::Appearance, ha::Msg>); 5] = [
-    ("Theme", "theme", ha::Page::Theme, ha::theme_page),
-    ("Bar", "bar", ha::Page::Bar, ha::bar_page),
-    ("Launcher", "launcher", ha::Page::Launcher, ha::launcher_page),
-    ("Wallpaper", "wallpaper", ha::Page::Wallpaper, ha::wallpaper_page),
-    ("Notifications", "notifications", ha::Page::Notifications, ha::notifications_page),
-];
-const NH: usize = HERO.len();
 
 #[derive(Default)]
 struct PageState {
@@ -32,9 +22,7 @@ struct PageState {
 }
 
 struct Settings {
-    /// 0..NH: HeroineOS pages, then the system pages.
     page: usize,
-    appearance: ha::Appearance,
     pages: Vec<PageState>,
     cfg: toml_edit::DocumentMut,
     status: String,
@@ -52,7 +40,6 @@ struct Settings {
 #[derive(Clone)]
 enum Msg {
     Page(usize),
-    A(ha::Msg),
     Pick(usize, usize),
     Open,
     Choose,
@@ -107,7 +94,6 @@ impl Settings {
         let cfg = std::fs::read_to_string(config_path()).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
         let mut s = Settings {
             page: 0,
-            appearance: ha::Appearance::new(),
             pages: Vec::new(),
             cfg,
             status: String::new(),
@@ -218,12 +204,8 @@ impl App for Settings {
             Msg::Page(i) => {
                 self.page = i;
                 self.status.clear();
-                if let Some(h) = HERO.get(i) {
-                    return self.appearance.update(ha::Msg::Page(h.2)).map(Msg::A);
-                }
                 return self.reload();
             }
-            Msg::A(m) => return self.appearance.update(m).map(Msg::A),
             Msg::Pick(page, i) => {
                 if let Some(p) = self.pages.get_mut(page) {
                     p.sel = i.min(p.entries.len().saturating_sub(1));
@@ -232,7 +214,7 @@ impl App for Settings {
                 return Task::batch([self.save(), self.reload()]);
             }
             Msg::Open => {
-                let Some(e) = self.page.checked_sub(NH).and_then(|p| self.current(p)).cloned() else { return Task::none() };
+                let Some(e) = self.current(self.page).cloned() else { return Task::none() };
                 match Command::new(&e.bin).args(&e.args).spawn() {
                     Ok(mut c) => {
                         self.status = format!("Opened {}", e.label);
@@ -244,7 +226,7 @@ impl App for Settings {
                 }
             }
             Msg::Choose => {
-                let Some(page) = self.page.checked_sub(NH) else { return Task::none() };
+                let page = self.page;
                 return heroui::file_dialog::open(
                     heroui::file_dialog::Options {
                         title: format!("Choose a program for {}", PAGES[page].title),
@@ -274,7 +256,7 @@ impl App for Settings {
                 return self.save();
             }
             Msg::Forget => {
-                let Some(page) = self.page.checked_sub(NH) else { return Task::none() };
+                let page = self.page;
                 let p = &mut self.pages[page];
                 if let Some(e) = p.entries.get(p.sel).filter(|e| e.custom) {
                     let key = e.key.clone();
@@ -360,31 +342,16 @@ impl App for Settings {
     }
 
     fn view(&self) -> Element<Self, Msg> {
-        let mut rows = vec![sidebar::Row::Heading("HeroineOS")];
-        rows.extend(HERO.iter().map(|h| sidebar::Row::Page { icon: h.1, name: h.0 }));
-        rows.push(sidebar::Row::Heading("System"));
-        rows.extend(PAGES.iter().map(|p| sidebar::Row::Page { icon: p.id, name: p.title }));
+        let rows: Vec<sidebar::Row> = PAGES.iter().map(|p| sidebar::Row::Page { icon: p.id, name: p.title }).collect();
         let h = sidebar::height(&rows);
-        let mut pages: Vec<Element<Settings, Msg>> = HERO
-            .iter()
-            .enumerate()
-            .map(|(k, hp)| embed(|s: &Settings| &s.appearance, Msg::A, hp.3()).transition(move |s: &Settings| s.page == k))
-            .collect();
-        pages.extend((0..PAGES.len()).map(page));
         row(vec![
             column(vec![
                 heading("Settings").fixed(40),
-                sidebar::sidebar(
-                    rows,
-                    |s: &Settings| if s.page < NH { s.page + 1 } else { s.page + 2 },
-                    |r| Msg::Page(if r <= NH { r - 1 } else { r - 2 }),
-                )
-                .fixed(h),
+                sidebar::sidebar(rows, |s: &Settings| s.page, Msg::Page).fixed(h),
                 spacer(),
-                text(|s: &Settings| if s.page < NH { s.appearance.status().to_owned() } else { String::new() }).fixed(24),
             ])
             .fixed(190),
-            column(pages),
+            column((0..PAGES.len()).map(page).collect()),
         ])
         .padding(16)
         .spacing(20)
@@ -469,7 +436,7 @@ fn page(i: usize) -> Element<Settings, Msg> {
     }
     rows.push(spacer());
     rows.push(text(|s: &Settings| s.status.clone()).fixed(26));
-    column(rows).transition(move |s: &Settings| s.page == NH + i)
+    column(rows).transition(move |s: &Settings| s.page == i)
 }
 
 fn main() {

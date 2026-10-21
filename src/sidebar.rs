@@ -16,6 +16,7 @@ pub const GAP: i32 = 2;
 pub const HEAD_H: i32 = 28;
 
 pub enum Row {
+    #[allow(dead_code)]
     Heading(&'static str),
     Page { icon: &'static str, name: &'static str },
 }
