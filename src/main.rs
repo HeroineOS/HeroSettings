@@ -35,6 +35,8 @@ struct Settings {
     gen_vol: u64,
     gen_bri: u64,
     pending: bool,
+    /// HeroPortal installed, and its warm mode.
+    portal: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -53,6 +55,7 @@ enum Msg {
     Loaded { volume: Option<(f64, bool)>, brightness: Option<f64>, network: String },
     Saved(Result<(), String>),
     Refresh,
+    WarmPortal(bool),
 }
 
 fn config_path() -> PathBuf {
@@ -83,6 +86,11 @@ fn read_volume(n: Native) -> Option<(f64, bool)> {
     }
 }
 
+/// HeroPortal's warm mode, None when it isn't installed.
+fn portal_warm() -> Option<bool> {
+    run("heroportal", &["warm", "status"]).map(|o| o.trim() == "on")
+}
+
 fn read_brightness() -> Option<f64> {
     // "device,class,value,percent%,max"
     let o = run("brightnessctl", &["-m"])?;
@@ -106,6 +114,7 @@ impl Settings {
             gen_vol: 0,
             gen_bri: 0,
             pending: false,
+            portal: portal_warm(),
         };
         for p in PAGES {
             let custom: Vec<String> = s.cfg.get(p.id).and_then(|t| t.get("custom")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
@@ -317,6 +326,13 @@ impl App for Settings {
                 });
             }
             Msg::Refresh => return self.reload(),
+            Msg::WarmPortal(on) => {
+                self.portal = Some(on);
+                return Task::perform(move || {
+                    let ok = run("heroportal", &["warm", if on { "on" } else { "off" }]).is_some();
+                    Msg::Saved(if ok { Ok(()) } else { Err("heroportal warm failed".into()) })
+                });
+            }
             Msg::Loaded { volume, brightness, network } => {
                 self.network = network;
                 if self.pending {
@@ -362,8 +378,31 @@ impl App for Settings {
     }
 }
 
+fn speed_page(i: usize) -> Element<Settings, Msg> {
+    let def = &PAGES[i];
+    column(vec![
+        heading(def.title).fixed(40),
+        caption(def.about).fixed(26),
+        spacer().fixed(12),
+        row(vec![
+            label("Open and save dialogs").fixed(200),
+            toggle("Keep ready", |s: &Settings| s.portal == Some(true), Msg::WarmPortal).fixed(150).enabled(|s: &Settings| s.portal.is_some()),
+        ])
+        .fixed(34)
+        .spacing(10),
+        caption("HeroPortal keeps its backend running with a dialog already started, so file dialogs open without the cold start (about 10 MB resident).").fixed(26),
+        caption("HeroPortal is not installed.").fixed(26).visible(|s: &Settings| s.portal.is_none()),
+        spacer(),
+        text(|s: &Settings| s.status.clone()).fixed(26),
+    ])
+    .transition(move |s: &Settings| s.page == i)
+}
+
 fn page(i: usize) -> Element<Settings, Msg> {
     let def = &PAGES[i];
+    if def.id == "speed" {
+        return speed_page(i);
+    }
     let mut rows = vec![
         heading(def.title).fixed(40),
         caption(def.about).fixed(26),

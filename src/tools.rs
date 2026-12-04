@@ -126,6 +126,12 @@ pub const PAGES: &[PageDef] = &[
         ],
     },
     PageDef {
+        id: "speed",
+        title: "Speed",
+        about: "Keep parts of the desktop ready so they open faster, for a few MB of memory each. Off by default.",
+        tools: &[],
+    },
+    PageDef {
         id: "printers",
         title: "Printers",
         about: "Add and manage printers.",

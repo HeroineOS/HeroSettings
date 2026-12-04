@@ -147,6 +147,7 @@ fn glyph(name: &str, x: i32, y: i32, s: i32, c: Color, bg: Color) {
         "network" => "network-wireless",
         "power" => "battery",
         "launcher" => "search",
+        "speed" => "cpu",
         other => other,
     };
     if heroui::icons::draw(builtin, x, y, s, c) {

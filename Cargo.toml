@@ -1,6 +1,6 @@
 [package]
 name = "herosettings"
-version = "0.2.1"
+version = "0.2.2"
 description = "Settings: one place for the system's settings, using whichever tools you have"
 repository = "https://github.com/HeroineOS/HeroSettings"
 license = "MIT OR Apache-2.0"
