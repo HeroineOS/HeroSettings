@@ -1,0 +1,49 @@
+# Maintainer: HeroineOS <https://github.com/HeroineOS>
+#
+# Arch Linux package of herosettings, built from this checkout:
+#   cd packaging/arch && makepkg -si
+# CI builds it for x86_64 and attaches it to the releases (see
+# .github/workflows/build.yml).
+pkgname=herosettings
+pkgver=0.2.2
+pkgrel=1
+pkgdesc="Settings: one place for the system's settings, using whichever tools you have"
+arch=('x86_64' 'aarch64')
+url="https://github.com/HeroineOS/HeroSettings"
+license=('MIT OR Apache-2.0')
+depends=('glibc' 'gcc-libs' 'cairo' 'dbus' 'glib2' 'pango' 'wayland' 'libx11'
+         'libxcursor' 'libxfixes' 'libxinerama' 'libxkbcommon')
+makedepends=('cargo' 'cmake' 'git' 'libxext' 'libxft' 'libxrender' 'libglvnd'
+             'wayland-protocols')
+optdepends=('heroappearance: the Appearance page'
+            'brightnessctl: screen brightness' 'wireplumber: volume (wpctl)'
+            'networkmanager: the active connection (nmcli)')
+# Cargo.toml sets the release profile (LTO included); FLTK is built by
+# its own CMake.
+options=('!lto' '!debug')
+
+# The checkout this PKGBUILD is in.
+_repo="$(cd "${startdir:-$PWD}/../.." && pwd)"
+
+# The version is Cargo.toml's.
+pkgver() {
+  sed -n 's/^version = "\(.*\)"$/\1/p' "$_repo/Cargo.toml" | head -n 1
+}
+
+build() {
+  cd "$_repo"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$_repo"
+  cargo test --release --locked
+}
+
+package() {
+  cd "$_repo"
+  install -Dm755 target/release/herosettings "$pkgdir/usr/bin/herosettings"
+  install -Dm644 res/herosettings.desktop "$pkgdir/usr/share/applications/herosettings.desktop"
+  install -Dm644 res/herosettings.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/herosettings.svg"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/herosettings/README.md"
+}
