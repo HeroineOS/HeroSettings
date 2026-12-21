@@ -37,6 +37,8 @@ struct Settings {
     pending: bool,
     /// HeroPortal installed, and its warm mode.
     portal: Option<bool>,
+    /// HeroBridge installed, and whether it is on.
+    bridge: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -56,6 +58,7 @@ enum Msg {
     Saved(Result<(), String>),
     Refresh,
     WarmPortal(bool),
+    Bridge(bool),
 }
 
 fn config_path() -> PathBuf {
@@ -87,6 +90,11 @@ fn read_volume(n: Native) -> Option<(f64, bool)> {
 }
 
 /// HeroPortal's warm mode, None when it isn't installed.
+/// Whether HeroBridge is on, None when it isn't installed.
+fn bridge_on() -> Option<bool> {
+    run("herobridge", &["status"]).map(|o| o.starts_with("on"))
+}
+
 fn portal_warm() -> Option<bool> {
     run("heroportal", &["warm", "status"]).map(|o| o.trim() == "on")
 }
@@ -115,6 +123,7 @@ impl Settings {
             gen_bri: 0,
             pending: false,
             portal: portal_warm(),
+            bridge: bridge_on(),
         };
         for p in PAGES {
             let custom: Vec<String> = s.cfg.get(p.id).and_then(|t| t.get("custom")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
@@ -326,6 +335,13 @@ impl App for Settings {
                 });
             }
             Msg::Refresh => return self.reload(),
+            Msg::Bridge(on) => {
+                self.bridge = Some(on);
+                return Task::perform(move || {
+                    let ok = run("herobridge", &[if on { "on" } else { "off" }]).is_some();
+                    Msg::Saved(if ok { Ok(()) } else { Err("herobridge failed".into()) })
+                });
+            }
             Msg::WarmPortal(on) => {
                 self.portal = Some(on);
                 return Task::perform(move || {
@@ -392,6 +408,16 @@ fn speed_page(i: usize) -> Element<Settings, Msg> {
         .spacing(10),
         caption("HeroPortal keeps its backend running with a dialog already started, so file dialogs open without the cold start (about 10 MB resident).").fixed(26),
         caption("HeroPortal is not installed.").fixed(26).visible(|s: &Settings| s.portal.is_none()),
+        spacer().fixed(12),
+        row(vec![
+            label("Hyprland tools").fixed(200),
+            toggle("Bridge", |s: &Settings| s.bridge == Some(true), Msg::Bridge).fixed(150).enabled(|s: &Settings| s.bridge.is_some()),
+        ])
+        .fixed(34)
+        .spacing(10),
+        caption("HeroBridge lets bars, widgets and scripts written for Hyprland work on HeroWM (about 3 MB resident).").fixed(26),
+        caption("Restart HeroBar afterwards so that what it starts can find the bridge.").fixed(26),
+        caption("HeroBridge is not installed.").fixed(26).visible(|s: &Settings| s.bridge.is_none()),
         spacer(),
         text(|s: &Settings| s.status.clone()).fixed(26),
     ])
